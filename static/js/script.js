@@ -1,5 +1,8 @@
 class NovaUI {
   constructor() {
+    this.deviceId = localStorage.getItem('nova_device_id') || this.generateUUID();
+    localStorage.setItem('nova_device_id', this.deviceId);
+
     this.sessionId = localStorage.getItem('nova_session_id') || this.generateUUID();
     localStorage.setItem('nova_session_id', this.sessionId);
     
@@ -8,7 +11,7 @@ class NovaUI {
     
     this.initDOM();
     this.bindEvents();
-    this.loadHistory();
+    this.loadUserAndHistory();
   }
 
   generateUUID() {
@@ -38,11 +41,16 @@ class NovaUI {
     this.fileInput.style.display = 'none';
     document.body.appendChild(this.fileInput);
     
-    // Auto-greeting
+    // Setup UI for dynamic user updates
+    this.heroH1 = document.getElementById('hero-heading');
+    this.profileName = document.querySelector('.profile-name');
+    this.profileAvatar = document.querySelector('.profile-card .avatar');
+    
+    // Auto-greeting logic
     const h = new Date().getHours();
-    const g = h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening';
-    const heroH1 = document.getElementById('hero-heading');
-    if(heroH1) heroH1.innerHTML = `Good ${g}, User.<br/>Can I help you with anything?`;
+    this.greetingTime = h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening';
+    
+    // We will update the greeting text after loading user data
   }
 
   bindEvents() {
@@ -96,6 +104,69 @@ class NovaUI {
     document.getElementById('newChatBtn')?.addEventListener('click', () => this.startNewChat());
     document.getElementById('hamburger')?.addEventListener('click', () => document.getElementById('sidebar').classList.add('open'));
     document.getElementById('overlay')?.addEventListener('click', () => document.getElementById('sidebar').classList.remove('open'));
+
+    // 3-dot Settings Menu
+    const settingsBtn = document.getElementById('settingsBtn');
+    const settingsMenu = document.getElementById('settingsMenu');
+    if (settingsBtn && settingsMenu) {
+      settingsBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        settingsMenu.classList.toggle('open');
+        document.getElementById('modelMenu')?.classList.remove('open');
+        document.getElementById('profileMenu')?.classList.remove('open');
+      });
+    }
+    document.getElementById('menuClearChat')?.addEventListener('click', () => {
+      this.startNewChat();
+      settingsMenu?.classList.remove('open');
+    });
+    document.getElementById('menuNewChat')?.addEventListener('click', () => {
+      this.startNewChat();
+      settingsMenu?.classList.remove('open');
+    });
+
+    // AI Model Dropdown
+    const aiDropdown = document.getElementById('aiDropdown');
+    const modelMenu = document.getElementById('modelMenu');
+    if (aiDropdown && modelMenu) {
+      aiDropdown.addEventListener('click', (e) => {
+        e.stopPropagation();
+        modelMenu.classList.toggle('open');
+        settingsMenu?.classList.remove('open');
+        document.getElementById('profileMenu')?.classList.remove('open');
+      });
+      document.querySelectorAll('.model-item').forEach(item => {
+        item.addEventListener('click', () => {
+          document.querySelectorAll('.model-item').forEach(i => i.classList.remove('selected'));
+          item.classList.add('selected');
+          const label = document.getElementById('aiModelLabel');
+          if (label) label.textContent = item.dataset.model;
+          modelMenu.classList.remove('open');
+        });
+      });
+    }
+
+    // Profile Dropdown
+    const profileCard = document.getElementById('profileCard');
+    const profileMenu = document.getElementById('profileMenu');
+    if (profileCard && profileMenu) {
+      profileCard.addEventListener('click', (e) => {
+        e.stopPropagation();
+        profileMenu.classList.toggle('open');
+        settingsMenu?.classList.remove('open');
+        modelMenu?.classList.remove('open');
+      });
+    }
+
+    // Close all dropdowns when clicking outside
+    document.addEventListener('click', (e) => {
+      if (settingsMenu && !e.target.closest('#settingsBtn') && !e.target.closest('#settingsMenu'))
+        settingsMenu.classList.remove('open');
+      if (modelMenu && !e.target.closest('#aiDropdown') && !e.target.closest('#modelMenu'))
+        modelMenu.classList.remove('open');
+      if (profileMenu && !e.target.closest('#profileCard') && !e.target.closest('#profileMenu'))
+        profileMenu.classList.remove('open');
+    });
     
     // Search Chats
     this.searchInput?.addEventListener('input', (e) => this.filterHistory(e.target.value.toLowerCase()));
@@ -153,7 +224,7 @@ class NovaUI {
     row.className = `msg-row ${role}`;
     const av = document.createElement('div');
     av.className = `msg-avatar ${role === 'user' ? 'user-av' : 'ai'}`;
-    av.textContent = role === 'user' ? 'J' : 'A';
+    av.textContent = role === 'user' ? (this.userInitial || 'U') : 'A';
     
     const bubble = document.createElement('div');
     bubble.className = 'msg-bubble';
@@ -209,6 +280,7 @@ class NovaUI {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           session_id: this.sessionId,
+          device_id: this.deviceId,
           question: text,
           image_base64: imagePayload
         })
@@ -254,9 +326,68 @@ class NovaUI {
 
   // --- History Management --- //
 
+  async loadUserAndHistory() {
+    try {
+      const res = await fetch(`/api/user?device_id=${this.deviceId}`);
+      const data = await res.json();
+      if (data.name) {
+        this.updateUserUI(data.name);
+      } else {
+        // Show Welcome Modal
+        this.showWelcomeModal();
+      }
+    } catch (e) {
+      console.error('Error fetching user', e);
+      this.updateUserUI('User');
+    }
+    this.loadHistory();
+  }
+
+  updateUserUI(name) {
+    this.userName = name;
+    this.userInitial = name.charAt(0).toUpperCase();
+    if(this.heroH1) this.heroH1.innerHTML = `Good ${this.greetingTime}, ${this.userName}.<br/>Can I help you with anything?`;
+    if(this.profileName) this.profileName.textContent = this.userName;
+    if(this.profileAvatar) this.profileAvatar.textContent = this.userInitial;
+  }
+
+  showWelcomeModal(isEdit = false) {
+    const modal = document.getElementById('welcomeModal');
+    if (!modal) return;
+    
+    if (isEdit) {
+      document.getElementById('modalTitle').textContent = 'Edit Profile';
+      document.getElementById('modalSub').textContent = 'Update your display name:';
+      document.getElementById('nameInput').value = this.userName || '';
+    } else {
+      document.getElementById('modalTitle').textContent = 'Welcome to Nova AI';
+      document.getElementById('modalSub').textContent = 'Let\'s personalize your experience. What is your name?';
+      document.getElementById('nameInput').value = '';
+    }
+    
+    modal.classList.add('active');
+    setTimeout(() => document.getElementById('nameInput').focus(), 100);
+  }
+
+  async saveName(name) {
+    if(!name) return;
+    try {
+      await fetch('/api/user', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_id: this.deviceId, name: name })
+      });
+      this.updateUserUI(name);
+      const modal = document.getElementById('welcomeModal');
+      if(modal) modal.classList.remove('active');
+    } catch (e) {
+      console.error('Failed to save name', e);
+    }
+  }
+
   async loadHistory() {
     try {
-      const res = await fetch('/api/history');
+      const res = await fetch(`/api/history?device_id=${this.deviceId}`);
       const chats = await res.json();
       this.renderHistory(chats);
     } catch (e) {

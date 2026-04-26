@@ -1,6 +1,6 @@
 flask
 flask_pymongo
 python-dotenv
-google-generativeai
+groq
 gunicorn
 Pillow
