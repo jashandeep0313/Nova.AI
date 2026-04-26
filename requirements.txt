@@ -1,0 +1,6 @@
+flask
+flask_pymongo
+python-dotenv
+google-generativeai
+gunicorn
+Pillow
